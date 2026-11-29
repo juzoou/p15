@@ -51,7 +51,7 @@ def _build_juzoou() -> bool:
 
 def _locate_juzoou() -> list[Command]:
     base = NAMED_SUBPROJECTS / "juzoou"
-    return [Command.of("juzoou_lns", exe(base / "p15_lns"))]
+    return [Command.of("juzoou_lns", exe(base / "p15_lns"), "--full")]
 
 
 # ---------- sermer ----------

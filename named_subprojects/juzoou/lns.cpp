@@ -1,5 +1,3 @@
-// lns.cpp -- послойная сборка с точной (по стоимости) проводкой фишек + LNS по
-// последовательности ходов (поиск более дешёвых обходов между состояниями пути).
 #include "lns.h"
 
 #include <algorithm>
@@ -17,7 +15,7 @@ typedef long long i64;
 typedef uint64_t u64;
 typedef uint32_t u32;
 typedef uint8_t u8;
-typedef std::vector<u8> Moves;  // ходы ПУСТОЙ клетки: 0=U 1=D 2=L 3=R
+typedef std::vector<u8> Moves;
 
 const int DR[4] = {-1, 1, 0, 0};
 const int DC[4] = {0, 0, -1, 1};
@@ -44,23 +42,20 @@ inline u64 zk(int cell, int tile) { return mix64(((u64)cell << 20) ^ (u64)tile ^
 
 struct Ctx {
     int R, C, N;
-    i64 w[4];  // цена хода фишки U D L R
+    i64 w[4];
     std::vector<int> a0;
-    i64 bcost(int bd) const { return w[bd ^ 1]; }  // ход пустой клетки bd = ход фишки в обратную сторону
+    i64 bcost(int bd) const { return w[bd ^ 1]; }
     int nb(int cell, int d) const {
         int r = cell / C + DR[d], c = cell % C + DC[d];
         if (r < 0 || r >= R || c < 0 || c >= C) return -1;
         return r * C + c;
     }
-    i64 wmd(int from, int to) const {  // взвешенное манхэттенское расстояние фишки
+    i64 wmd(int from, int to) const {
         int dr = to / C - from / C, dc = to % C - from % C;
         return (dr > 0 ? dr * w[1] : -dr * w[0]) + (dc > 0 ? dc * w[3] : -dc * w[2]);
     }
 };
 
-// ---------------------------------------------------------------------------------
-// оценка / полировка
-// ---------------------------------------------------------------------------------
 void evalMoves(const Ctx& X, const Moves& mv, i64& F, i64& cost, int& P, bool& ok) {
     std::vector<int> a = X.a0;
     int b = (int)(std::find(a.begin(), a.end(), 0) - a.begin());
@@ -79,8 +74,7 @@ void evalMoves(const Ctx& X, const Moves& mv, i64& F, i64& cost, int& P, bool& o
     F = TV * P - cost;
 }
 
-// убрать циклы (повторы позиций) и обрезать до префикса с максимальным F
-Moves polish(const Ctx& X, const Moves& mv) {
+Moves polish(const Ctx& X, const Moves& mv, bool trim = true) {
     std::vector<int> a = X.a0;
     int N = X.N;
     int b = (int)(std::find(a.begin(), a.end(), 0) - a.begin());
@@ -126,11 +120,10 @@ Moves polish(const Ctx& X, const Moves& mv) {
         cost += X.bcost(kept[k]);
         if (TV * P - cost > bestF) { bestF = TV * P - cost; bestLen = k + 1; }
     }
-    kept.resize(bestLen);
+    if (trim) kept.resize(bestLen);
     return kept;
 }
 
-// поля 1xM / Nx1: порядок фишек неизменен, выбираем, где остановить пустую клетку
 Moves solveLine(const Ctx& X) {
     int b0 = (int)(std::find(X.a0.begin(), X.a0.end(), 0) - X.a0.begin());
     std::vector<int> tiles;
@@ -150,14 +143,12 @@ Moves solveLine(const Ctx& X) {
     return Moves((size_t)std::abs(bestB - b0), (u8)dir);
 }
 
-// ---------------------------------------------------------------------------------
-// послойная сборка
-// ---------------------------------------------------------------------------------
 class Builder {
 public:
-    bool sacrifice = false;  // не тратиться на фишки, проводка которых дороже их ценности
+    bool sacrifice = false;
     i64 sacThr = 100;
-    int lamPct = 0;  // потенциальная поправка рёбер пути пустой клетки (0..95 %)
+    int lamPct = 0;
+    bool full = false;  // полная сборка: в хвосте сначала максимум P, потом минимум стоимости
     Builder(const Ctx& x, const Clock& clk) : X(x), clk(clk), R(x.R), C(x.C), N(x.N) {
         a = x.a0;
         pos.assign(N, 0);
@@ -179,7 +170,7 @@ public:
             if (a[c] != goal) touch(c);
         }
         if (bot < 0) return out;
-        if (N <= 10) { exactFinish(0, R - 1, 0, C - 1); return out; }  // малые поля: точно
+        if (N <= 10) { exactFinish(0, R - 1, 0, C - 1); return out; }
         touch(blank);
         while (bot - top < 1) { if (bot + 1 < R) bot++; else top--; }
         while (right - left < 1) { if (right + 1 < C) right++; else left--; }
@@ -217,15 +208,13 @@ private:
     std::vector<char> locked;
     Moves out;
 
-    // --- Дейкстра пустой клетки
     std::vector<i64> dist;
     std::vector<int> pdir;
     std::vector<u32> dstamp, settled;
     u32 dgen = 0;
 
-    // цена ребра пути пустой клетки u -> v (ход bd) с поправкой на сдвиг чужой фишки a[v] в клетку u
     i64 edge(int u, int v, int bd) const {
-        i64 c = 100 * X.bcost(bd);  // внутренний масштаб x100
+        i64 c = 100 * X.bcost(bd);
         if (lamPct) {
             int t = a[v];
             if (t > 0) c += (X.wmd(u, t - 1) - X.wmd(v, t - 1)) * lamPct;
@@ -270,7 +259,6 @@ private:
         mv.insert(mv.end(), rev.rbegin(), rev.rend());
     }
 
-    // --- мини-Дейкстра вокруг клетки center в окне 5x5
     i64 mdist[25]; int mpar[25], mprev[25]; char mdone[25];
     int widx(int center, int cell) const {
         int r = cell / C - center / C + 2, c = cell % C - center % C + 2;
@@ -303,13 +291,11 @@ private:
         mv.insert(mv.end(), rev.rbegin(), rev.rend());
     }
 
-    // --- A* по состояниям (клетка фишки, сторона пустой клетки)
     std::vector<i64> gs;
     std::vector<int> gfrom;
     std::vector<u32> gstamp;
     u32 agen = 0;
 
-    // стоимость проводки фишки t в клетку goal; apply -- выполнить ходы. -1 -- невозможно
     i64 route(int t, int goal, bool apply, i64 limit = -1) {
         int p0 = pos[t];
         if (p0 == goal) return 0;
@@ -349,7 +335,7 @@ private:
             if (p == goal) { fin = st; total = g; break; }
             if (limit >= 0 && std::get<0>(e) > limit) break;
             int c1 = X.nb(p, s);
-            relax(c1 * 4 + opp(s), g + 100 * X.w[s], st);  // толчок: фишка уходит в клетку c1
+            relax(c1 * 4 + opp(s), g + 100 * X.w[s], st);
             mini(p, c1);
             for (int s2 = 0; s2 < 4; s2++) {
                 if (s2 == s) continue;
@@ -385,8 +371,6 @@ private:
         return total;
     }
 
-    // --- линия и пара последних клеток
-    // оценка реальной стоимости проводки (без поправки), -1 если дороже limit/невозможно
     i64 estimate(int t, int goal, i64 limit) {
         int sv = lamPct;
         lamPct = 0;
@@ -394,7 +378,7 @@ private:
         lamPct = sv;
         return c < 0 ? -1 : c / 100;
     }
-    bool giveUp(int g) {  // оставить клетку как есть и заблокировать
+    bool giveUp(int g) {
         if (blank == g) {
             int bestBd = -1;
             for (int bd = 0; bd < 4; bd++) {
@@ -431,7 +415,7 @@ private:
             locked[B] = 1;
             bool ok = route(tb, B + off, true) >= 0;
             locked[B] = 0;
-            if (!ok) {  // b стоит так, что пустая клетка запирается: уводим b вглубь и повторяем
+            if (!ok) {
                 int deep = B + 2 * off;
                 if (route(tb, deep, true) < 0) return false;
                 locked[deep] = 1;
@@ -500,7 +484,6 @@ private:
         return true;
     }
 
-    // --- точный хвост (регион <= 3x3): Дейкстра с максимизацией F
     void exactFinish(int top, int bot, int left, int right) {
         std::vector<int> RC, loc(N, -1);
         for (int r = top; r <= bot; r++)
@@ -535,7 +518,7 @@ private:
                 if (lab == 15) bl = i;
                 else if (lab == i) P++;
             }
-            i64 F = TV * P - e.first;
+            i64 F = (full ? (i64)1000000000 : TV) * P - e.first;
             if (F > bestF || (F == bestF && e.first < bestD)) { bestF = F; bestD = e.first; bestKey = key; }
             for (int d = 0; d < 4; d++) {
                 int j = adj[bl][d];
@@ -547,7 +530,6 @@ private:
                 if (it == mp.end() || nd < it->second.d) { mp[nk] = {nd, key}; pq.push({nd, nk}); }
             }
         }
-        // восстановление ходов по цепочке состояний
         std::vector<u64> chain;
         for (u64 key = bestKey; key != ~0ULL; key = mp[key].par) chain.push_back(key);
         std::reverse(chain.begin(), chain.end());
@@ -562,14 +544,10 @@ private:
     }
 };
 
-// ---------------------------------------------------------------------------------
-// LNS по последовательности: короткие обходы между состояниями собственного пути
-// ---------------------------------------------------------------------------------
 class Shortcut {
 public:
     Shortcut(const Ctx& x) : X(x) {}
 
-    // один проход; true -- последовательность стала дешевле
     bool pass(Moves& mv, int D, const Clock& clk) {
         n = (int)mv.size();
         if (n < 4) return false;
@@ -597,7 +575,6 @@ public:
             while (tval[s] >= 0) s = (s + 1) & mask;
             tkey[s] = H[k]; tval[s] = k;
         }
-        // рабочее поле
         wa = X.a0;
         wb = (int)(std::find(wa.begin(), wa.end(), 0) - wa.begin());
         maxD = D;
@@ -631,7 +608,7 @@ public:
         evalMoves(X, res, F, cost, P, ok);
         i64 F0, c0; int P0; bool ok0;
         evalMoves(X, mv, F0, c0, P0, ok0);
-        if (!ok || P != P0 || cost >= c0) return false;  // защита от коллизий хеша
+        if (!ok || P != P0 || cost >= c0) return false;
         mv.swap(res);
         return true;
     }
@@ -678,11 +655,6 @@ private:
     }
 };
 
-
-// ---------------------------------------------------------------------------------
-// LNS-окна: между состояниями S_i и S_j пути ищем точный дешёвый путь (A* по разреженному
-// состоянию = отличия от S_j). Память ограничена числом узлов.
-// ---------------------------------------------------------------------------------
 class WindowOpt {
 public:
     explicit WindowOpt(const Ctx& x) : X(x) {
@@ -701,7 +673,6 @@ public:
         const size_t stride = std::max(1, Lw / 2);
         while (i + 4 <= mv.size() && !clk.expired()) {
             size_t j = std::min(mv.size(), i + (size_t)Lw);
-            // клетки, затронутые окном
             cells.clear();
             {
                 int b = wb;
@@ -716,7 +687,7 @@ public:
             for (size_t k = i; k < j; k++) { step(mv[k]); seg += X.bcost(mv[k]); }
             Moves best;
             bool found = search(seg, cap, best);
-            for (size_t k = j; k > i; k--) step(opp(mv[k - 1]));  // откат к S_i
+            for (size_t k = j; k > i; k--) step(opp(mv[k - 1]));
             size_t adv = stride;
             if (found) {
                 mv.erase(mv.begin() + i, mv.begin() + j);
@@ -749,7 +720,7 @@ private:
         u32 key = (u32)q << 16;
         const u32* it = std::lower_bound(src, src + n, key);
         if (it < src + n && (int)(*it >> 16) == q) return (int)(*it & 0xFFFF);
-        return W[q];  // совпадает с целью
+        return W[q];
     }
 
     bool search(i64 bound, size_t cap, Moves& result) {
@@ -769,9 +740,8 @@ private:
         if (pool.empty()) return false;
         root.g = 0; root.h = h; root.hash = hash; root.off = 0; root.len = (u32)pool.size();
         root.parent = -1; root.blank = -1; root.last = 4; root.mv = 0;
-        // клетка пустой в начале окна: запись с тираже 0
         for (u32 e : pool) if ((e & 0xFFFF) == 0) root.blank = (int)(e >> 16);
-        if (root.blank < 0) return false;  // пустая стоит на своём месте в S_i -- редко; пропускаем окно
+        if (root.blank < 0) return false;
         nodes.push_back(root);
         typedef std::pair<i64, int> QE;
         std::priority_queue<QE, std::vector<QE>, std::greater<QE>> pq;
@@ -805,7 +775,7 @@ private:
                 auto cit = closed.find(hs);
                 if (cit != closed.end() && cit->second <= g2) continue;
                 closed[hs] = g2;
-                if (len2 == 0) {  // достигли S_j
+                if (len2 == 0) {
                     result.clear();
                     result.push_back((u8)bd);
                     for (int k = e.second; nodes[k].parent >= 0; k = nodes[k].parent) result.push_back(nodes[k].mv);
@@ -818,7 +788,6 @@ private:
                 const int c1 = std::min(p, q), cb = std::max(p, q);
                 u32 n = nd.len, i = 0;
                 std::vector<u32>& pl = pool;
-                // src может переехать при росте pool -- копируем по индексу
                 size_t so = nd.off;
                 auto S = [&](u32 k) { return pl[so + k]; };
                 std::vector<u32> tmp;
@@ -842,7 +811,7 @@ private:
 }  // namespace
 
 LnsResult solve_lns(uint32_t rows, uint32_t cols, const std::array<uint32_t, 4>& weights,
-                    const std::vector<uint16_t>& cells, double time_limit, int verbose) {
+                    const std::vector<uint16_t>& cells, double time_limit, int verbose, bool full) {
     Clock clk;
     clk.limit = time_limit;
     Ctx X;
@@ -857,15 +826,25 @@ LnsResult solve_lns(uint32_t rows, uint32_t cols, const std::array<uint32_t, 4>&
         std::vector<Cf> cfs = {{0, false}, {50, false}, {75, false}, {25, false}, {90, false}, {60, false}, {40, false}, {85, false}};
         if (X.N >= 400) cfs = {{0, true}, {60, true}, {75, true}, {0, false}, {50, false}, {75, false}, {90, true}, {40, true}};
         if (getenv("P15LAM")) cfs = {{atoi(getenv("P15LAM")), getenv("P15SAC") != nullptr}};
+        if (full) cfs = {{0, false}};
+        Clock bclk;
+        bclk.limit = 1e18;  // в режиме full сборка не ограничена по времени
         i64 bestF = INT64_MIN;
         for (size_t k = 0; k < cfs.size(); k++) {
             if (k > 0 && clk.elapsed() > time_limit * 0.3) break;
             double t0 = clk.elapsed();
-            Builder bld(X, clk);
+            Builder bld(X, full ? bclk : clk);
+            bld.full = full;
             bld.lamPct = cfs[k].lam;
             bld.sacrifice = cfs[k].sac;
             if (getenv("P15THR")) bld.sacThr = atoll(getenv("P15THR"));
-            Moves cand = polish(X, bld.build());
+            Moves raw = bld.build();
+            if (verbose) {
+                i64 rF, rc; int rP; bool rok;
+                evalMoves(X, raw, rF, rc, rP, rok);
+                std::fprintf(stderr, "[raw] moves=%zu P=%d cost=%lld ok=%d\n", raw.size(), rP, rc, (int)rok);
+            }
+            Moves cand = polish(X, raw, !full);
             i64 F, c; int P; bool ok;
             evalMoves(X, cand, F, c, P, ok);
             if (verbose) std::fprintf(stderr, "[build lam=%d sac=%d] F=%lld cost=%lld t=%.2fs\n", cfs[k].lam, (int)cfs[k].sac, F, c, clk.elapsed() - t0);
@@ -874,7 +853,7 @@ LnsResult solve_lns(uint32_t rows, uint32_t cols, const std::array<uint32_t, 4>&
             if (clk.elapsed() + dt > time_limit * 0.3) break;
         }
     }
-    mv = polish(X, mv);
+    mv = polish(X, mv, !full);
     auto report = [&](const char* tag) {
         if (!verbose) return;
         i64 F, c; int P; bool ok;
@@ -882,6 +861,7 @@ LnsResult solve_lns(uint32_t rows, uint32_t cols, const std::array<uint32_t, 4>&
         std::fprintf(stderr, "[%s] F=%lld P=%d cost=%lld moves=%zu t=%.2fs\n", tag, F, P, c, mv.size(), clk.elapsed());
     };
     report("build");
+    if (full) clk.t0 = std::chrono::steady_clock::now();  // время из аргумента -- на улучшение после сборки
 
     if (X.R > 1 && X.C > 1) {
         Shortcut sc(X);
@@ -891,14 +871,14 @@ LnsResult solve_lns(uint32_t rows, uint32_t cols, const std::array<uint32_t, 4>&
         int idle = 0;
         while (!clk.expired() && !mv.empty() && idle < 6) {
             bool imp = wo.pass(mv, Lw, cap, clk);
-            if (imp) { mv = polish(X, mv); report("win"); idle = 0; }
+            if (imp) { mv = polish(X, mv, !full); report("win"); idle = 0; }
             else {
                 idle++;
                 Lw = Lw * 3 / 2 + 2;
                 cap = std::min<size_t>(cap * 2, 400000);
                 if (Lw > 120) { Lw = 24; cap = 20000; }
             }
-            if (!clk.expired() && sc.pass(mv, D, clk)) { mv = polish(X, mv); report("hash"); idle = 0; }
+            if (!clk.expired() && sc.pass(mv, D, clk)) { mv = polish(X, mv, !full); report("hash"); idle = 0; }
         }
     }
 
@@ -906,7 +886,7 @@ LnsResult solve_lns(uint32_t rows, uint32_t cols, const std::array<uint32_t, 4>&
     i64 F, cost; int P; bool ok;
     evalMoves(X, mv, F, cost, P, ok);
     res.F = F; res.cost = cost; res.placed = P;
-    {   // неразрешимость: чётность перестановки + расстояние пустой до угла
+    {
         int N = X.N;
         std::vector<char> seen(N, 0);
         int cycles = 0;

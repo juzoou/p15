@@ -1,6 +1,3 @@
-// main_lns.cpp -- точка входа в стиле вашего main.cpp.
-// usage: p15_lns input.txt out.txt [time_seconds=30] [-v]
-// Вход: ваш формат (parser.h: 4 цены, rows cols, клетки) либо формат презентации (DATA/SIZE/COST).
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
@@ -11,7 +8,6 @@
 #include "lns.h"
 #include "parser.h"
 
-// запасной разбор формата презентации (DATA / SIZE / COST, '=' -- пустая клетка)
 static bool parse_data_format(const std::string& path, PuzzleInput& p) {
     std::ifstream f(path);
     if (!f) return false;
@@ -35,7 +31,6 @@ static bool parse_data_format(const std::string& path, PuzzleInput& p) {
             if (!(in >> r >> c) || r < 1 || c < 1 || r * c > 10000) return false;
             p.rows = (uint32_t)r; p.cols = (uint32_t)c;
             p.cells.clear();
-            std::streampos pos;
             while (p.cells.size() < (size_t)(r * c) && in >> tok) {
                 if (tok == "=") p.cells.push_back(0);
                 else p.cells.push_back((uint16_t)std::atoi(tok.c_str()));
@@ -75,31 +70,40 @@ static void write_output(const char* path, const PuzzleInput& p, const std::vect
 }
 
 int main(int argc, const char* argv[]) {
-    if (argc < 3) {
-        std::cerr << "Usage: " << argv[0] << " input_file.txt out_file.txt [time_seconds] [-v]\n";
-        return 1;
-    }
     double limit = 30;
     int verbose = 0;
-    for (int i = 3; i < argc; i++) {
+    bool full = false;
+    std::vector<std::string> pos;
+    for (int i = 1; i < argc; i++) {
         std::string s = argv[i];
         if (s == "-v") verbose = 1;
-        else limit = std::atof(argv[i]);
+        else if (s == "--full") full = true;
+        else pos.push_back(s);
     }
+    if (pos.size() < 2) {
+        std::cerr << "Usage: " << argv[0] << " [--full] [-v] input_file.txt out_file.txt [time_seconds]\n";
+        return 1;
+    }
+    const char* inPath = pos[0].c_str();
+    const char* outPath = pos[1].c_str();
+    if (pos.size() > 2) limit = std::atof(pos[2].c_str());
+
     PuzzleInput puzzle;
-    if (auto parsed = parse_file(argv[1])) puzzle = *parsed;
-    else if (!parse_data_format(argv[1], puzzle)) {
+    if (auto parsed = parse_file(inPath)) puzzle = *parsed;
+    else if (!parse_data_format(inPath, puzzle)) {
         std::cerr << "Input error\n";
         return 1;
     }
     {
-        std::ofstream t(argv[2], std::ios::app | std::ios::binary);
-        if (!t) { std::cerr << "Cannot write " << argv[2] << "\n"; return 3; }
+        std::ofstream t(outPath, std::ios::app | std::ios::binary);
+        if (!t) { std::cerr << "Cannot write " << outPath << "\n"; return 3; }
     }
-    LnsResult r = solve_lns(puzzle.rows, puzzle.cols, puzzle.weights, puzzle.cells, limit, verbose);
-    write_output(argv[2], puzzle, r.moves);
-    if (r.unsolvable) std::cerr << "Goal unreachable: best reachable arrangement reported\n";
-    std::cerr << "Done (moves=" << r.moves.size() << ", P=" << r.placed << ", F=" << r.F << ")\n";
+    LnsResult r = solve_lns(puzzle.rows, puzzle.cols, puzzle.weights, puzzle.cells, limit, verbose, full);
+    write_output(outPath, puzzle, r.moves);
+
+    const bool solved = !r.unsolvable &&
+                        r.placed == (int)(puzzle.rows * puzzle.cols) - 1;
+
     std::cout << r.F << "\n";
-    return 0;
+    return solved ? 0 : 1;
 }

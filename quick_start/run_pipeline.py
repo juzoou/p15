@@ -73,7 +73,7 @@ def boost_best(best: Path, best_score, outdir: Path, seconds: int = 40) -> Check
     return boosted
 
 
-def main(task: Path = DEFAULT_TASK, outdir: Path = SOLUTIONS, authors: str = "tas",
+def main(task: Path = DEFAULT_TASK, outdir: Path = SOLUTIONS, authors: str = "jtas",
          solve_timeout: float = 600, boost_seconds: int = 40) -> int:
     if not task.is_file():
         print(f"Task file not found: {task}")
