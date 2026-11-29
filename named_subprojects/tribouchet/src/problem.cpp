@@ -192,6 +192,11 @@ bool buildSolutionText(const Problem& p, const std::vector<uint8_t>& slides, std
         }
         out += '\n';
     }
+    out += "/\nCOST\n";
+    for (int d = 0; d < NUM_DIRS; ++d) {
+        out += std::to_string(p.costs.c[d]);
+        out += ' ';
+    }
     out += "/\nORDER\n";
 
     totalCost = 0;

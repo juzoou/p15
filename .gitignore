@@ -6,3 +6,5 @@ test_boost/
 .venv/
 *.exe
 .idea/
+print_repo.py
+summary*.txt

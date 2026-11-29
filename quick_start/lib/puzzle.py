@@ -1,13 +1,31 @@
-from dataclasses import dataclass
-from pathlib import Path
-from typing import List, Optional, Tuple
+"""The puzzle data type and the parser of the block input format (DATA / COST / ORDER)."""
 import re
 from collections import Counter
-from puzzle import PuzzleInput, Move, DIRECTIONS
-import argparse
+from dataclasses import dataclass
+from typing import List, Optional, Tuple
+
+DIRECTIONS = ("U", "D", "L", "R")
+Board = Tuple[int, ...]
+Move = Tuple[int, str]
+
+
+@dataclass(frozen=True)
+class PuzzleInput:
+    rows: int
+    cols: int
+    board: Board
+    costs: Tuple[int, int, int, int]  # U, D, L, R
+    order: Optional[Tuple[Move, ...]]
+    had_cost_block: bool = False
+
+    @property
+    def tile_count(self) -> int:
+        return self.rows * self.cols - 1
+
 
 class InputError(ValueError):
     """Некорректный входной файл или недопустимый ORDER."""
+
 
 def _tokens_with_lines(text: str) -> List[Tuple[str, int]]:
     """Удаляет комментарии и делит текст на токены, сохраняя номера строк.
@@ -21,11 +39,13 @@ def _tokens_with_lines(text: str) -> List[Tuple[str, int]]:
             result.append((token, line_no))
     return result
 
+
 def _integer(token: str, line: int, description: str) -> int:
     try:
         return int(token)
     except ValueError as exc:
         raise InputError(f"строка {line}: ожидалось целое число ({description}), получено {token!r}") from exc
+
 
 def _parse_input(text: str) -> PuzzleInput:
     tokens = _tokens_with_lines(text)
@@ -75,9 +95,6 @@ def _parse_input(text: str) -> PuzzleInput:
 
     if len(data_values) < 3 or data_values[0][0].upper() != "SIZE":
         raise InputError("первой записью блока DATA должна быть 'SIZE N M'")
-    _, size_line = data_values[0]
-    if len(data_values) < 3:
-        raise InputError(f"строка {size_line}: после SIZE нужны два размера")
     rows = _integer(data_values[1][0], data_values[1][1], "число строк N")
     cols = _integer(data_values[2][0], data_values[2][1], "число столбцов M")
     if not (1 <= rows <= 100 and 1 <= cols <= 100):
@@ -134,128 +151,3 @@ def _parse_input(text: str) -> PuzzleInput:
         order=parsed_order,
         had_cost_block=had_cost,
     )
-
-def _parsed_to_simplified(puzzle, simplified_path=None):
-    if simplified_path is None:
-        simplified_path = f"test_{puzzle.cols}x{puzzle.rows}.txt"
-
-    text = f'{" ".join(map(str, puzzle.costs))} {puzzle.rows} {puzzle.cols} {" ".join(map(str, puzzle.board))}'
-
-    try:
-        output_path = Path(simplified_path)
-
-        # Создаём родительские директории, если они отсутствуют.
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-
-        # Записываем данные в файл.
-        output_path.write_text(text, encoding="utf-8")
-
-    except OSError as exc:
-        raise OSError(
-            f"Не удалось записать файл {simplified_path}: {exc}"
-        ) from exc
-
-
-def vasekin_input_to_simplified(path_to_input: str, path_to_output: str = None):
-    try:
-        text = Path(path_to_input).read_text(encoding="utf-8")
-    except FileNotFoundError as exc:
-        raise FileNotFoundError(
-            f"Входной файл не найден: {path_to_input}"
-        ) from exc
-    except PermissionError as exc:
-        raise PermissionError(
-            f"Нет прав на чтение файла: {path_to_input}"
-        ) from exc
-    except UnicodeDecodeError as exc:
-        raise ValueError(
-            f"Файл {path_to_input} не является корректным UTF-8 файлом"
-        ) from exc
-    except OSError as exc:
-        raise OSError(
-            f"Ошибка чтения файла {path_to_input}: {exc}"
-        ) from exc
-
-    puzzle = _parse_input(text)
-
-    _parsed_to_simplified(puzzle, path_to_output)
-
-
-def _write_error(err_dir: Path, src: Path, original_text: str, exc: Exception) -> None:
-    """Пишет исходный файл в err_dir, дописав ошибку как комментарий."""
-    err_dir.mkdir(parents=True, exist_ok=True)
-    message = " ".join(str(exc).split())  # схлопываем переносы строк
-    body = original_text.rstrip("\n")
-    if body:
-        body += "\n"
-    body += f"-- ОШИБКА: {message}\n"
-    (err_dir / src.name).write_text(body, encoding="utf-8")
-
-def convert_folder(input_dir: str, output_dir: str) -> None:
-    in_dir = Path(input_dir)
-    out_dir = Path(output_dir)
-    solve_dir = out_dir / "solve"
-    check_dir = out_dir / "check_order"
-    err_dir = out_dir / "err"
-
-    if not in_dir.is_dir():
-        raise NotADirectoryError(f"Входная папка не найдена: {in_dir}")
-
-    for d in (solve_dir, check_dir, err_dir):
-        d.mkdir(parents=True, exist_ok=True)
-
-    ok_solve = ok_check = failed = 0
-
-    for src in sorted(in_dir.iterdir()):
-        if not src.is_file():
-            continue
-
-        try:
-            text = src.read_text(encoding="utf-8")
-        except UnicodeDecodeError as exc:
-            try:
-                text = src.read_bytes().decode("utf-8", errors="replace")
-            except OSError:
-                text = ""
-            _write_error(err_dir, src, text, exc)
-            failed += 1
-            continue
-        except OSError as exc:
-            _write_error(err_dir, src, "", exc)
-            failed += 1
-            continue
-
-        try:
-            puzzle = _parse_input(text)
-        except Exception as exc:  # InputError и прочее
-            _write_error(err_dir, src, text, exc)
-            failed += 1
-            continue
-
-        # ORDER есть -> файл для проверки, кладём в check_order как есть;
-        # ORDER нет  -> файл для решения, кладём упрощённый вариант в solve.
-        try:
-            if puzzle.order is not None:
-                (check_dir / src.name).write_text(text, encoding="utf-8")
-                ok_check += 1
-            else:
-                _parsed_to_simplified(puzzle, solve_dir / src.name)
-                ok_solve += 1
-        except Exception as exc:
-            _write_error(err_dir, src, text, exc)
-            failed += 1
-
-    print(f"Готово: solve={ok_solve}, check_order={ok_check}, ошибок={failed}")
-    print(f"Результат: {out_dir}")
-    if failed:
-        print(f"Файлы с ошибками: {err_dir}")
-
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(
-        description="Пакетная конвертация файлов формата Васекина в упрощённый."
-    )
-    parser.add_argument("input_dir", help="папка с исходными файлами")
-    parser.add_argument("output_dir", help="папка для упрощённых файлов")
-    args = parser.parse_args()
-
-    convert_folder(args.input_dir, args.output_dir)
