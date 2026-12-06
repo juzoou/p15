@@ -110,6 +110,62 @@ Moves bestPrefix(const Problem& pr, const Moves& mv) {
     return Moves(mv.begin(), mv.begin() + (long)bestLen);
 }
 
+// Хеш-таблица "хеш позиции -> номер хода" для removeLoops: открытая адресация
+// с линейным пробированием и удалением со сдвигом (без "надгробий").
+// Семантика та же, что у std::unordered_map: find / вставка с заменой / erase.
+namespace {
+class PosTable {
+public:
+    explicit PosTable(size_t n) {
+        size_t cap = 16;
+        while (cap < 2 * n + 16) cap <<= 1;
+        keys.assign(cap, 0);
+        vals.assign(cap, 0);
+        used.assign(cap, 0);
+        mask = cap - 1;
+    }
+    // индекс слота с ключом k или (size_t)-1
+    size_t find(uint64_t k) const {
+        for (size_t i = slot(k);; i = (i + 1) & mask) {
+            if (!used[i]) return (size_t)-1;
+            if (keys[i] == k) return i;
+        }
+    }
+    uint32_t val(size_t i) const { return vals[i]; }
+    void put(uint64_t k, uint32_t v) {
+        size_t i = slot(k);
+        while (used[i] && keys[i] != k) i = (i + 1) & mask;
+        keys[i] = k;
+        vals[i] = v;
+        used[i] = 1;
+    }
+    void erase(uint64_t k) {
+        size_t i = find(k);
+        if (i == (size_t)-1) return;
+        used[i] = 0;
+        // сдвигаем назад элементы цепочки, чтобы поиск не обрывался на дыре
+        for (size_t j = (i + 1) & mask; used[j]; j = (j + 1) & mask) {
+            size_t home = slot(keys[j]);
+            // элемент j можно переставить в дыру i, если его "дом" не лежит в (i, j]
+            bool between = i <= j ? (home > i && home <= j) : (home > i || home <= j);
+            if (between) continue;
+            keys[i] = keys[j];
+            vals[i] = vals[j];
+            used[i] = 1;
+            used[j] = 0;
+            i = j;
+        }
+    }
+
+private:
+    std::vector<uint64_t> keys;
+    std::vector<uint32_t> vals;
+    std::vector<uint8_t> used;
+    size_t mask = 0;
+    size_t slot(uint64_t k) const { return (size_t)mix64(k) & mask; }
+};
+}  // namespace
+
 // Удаление циклов: если позиция повторилась, всё между повторениями выкидывается.
 // Конечная позиция при этом не меняется, стоимость не растёт.
 static Moves removeLoops(const Problem& pr, const Moves& mv) {
@@ -122,10 +178,11 @@ static Moves removeLoops(const Problem& pr, const Moves& mv) {
         h1 ^= k;
         h2 ^= mix64(k ^ SALT);
     }
-    std::unordered_map<uint64_t, uint32_t> seen;
-    seen.reserve(mv.size() * 2 + 16);
+    PosTable seen(mv.size() + 1);
     std::vector<uint64_t> H1{h1}, H2{h2};
-    seen[h1] = 0;
+    H1.reserve(mv.size() + 1);
+    H2.reserve(mv.size() + 1);
+    seen.put(h1, 0);
     Moves out;
     out.reserve(mv.size());
     for (uint8_t m : mv) {
@@ -140,9 +197,9 @@ static Moves removeLoops(const Problem& pr, const Moves& mv) {
         upd(from, t); upd(to, 0); upd(to, t); upd(from, 0);
         b.move(m);
         out.push_back(m);
-        auto it = seen.find(h1);
-        if (it != seen.end() && H2[it->second] == h2) {
-            uint32_t j = it->second;   // позиция уже была после j ходов
+        size_t it = seen.find(h1);
+        if (it != (size_t)-1 && H2[seen.val(it)] == h2) {
+            uint32_t j = seen.val(it);   // позиция уже была после j ходов
             while (H1.size() > (size_t)j + 1) {
                 seen.erase(H1.back());
                 H1.pop_back();
@@ -150,7 +207,7 @@ static Moves removeLoops(const Problem& pr, const Moves& mv) {
             }
             out.resize(j);
         } else {
-            seen[h1] = (uint32_t)out.size();
+            seen.put(h1, (uint32_t)out.size());
             H1.push_back(h1);
             H2.push_back(h2);
         }

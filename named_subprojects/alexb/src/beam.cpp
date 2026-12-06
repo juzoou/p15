@@ -463,6 +463,7 @@ Moves stagedBeam(const Problem& pr, const Options& opt, const Timer& tm, int W, 
     BeamSearch bs(pr);
     Board b(pr);
     Router rt(pr);
+    rt.setFreeHeuristic(opt.getI("route-h", 0) != 0);
     Moves out;
     long long cost = 0;
     int r0 = 0, c0 = 0;

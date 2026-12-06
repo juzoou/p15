@@ -188,6 +188,7 @@ RunResult runReduce(const Problem& pr, const Options& opt, const Timer& tm, Rng&
     const int R = pr.R, C = pr.C, K = R * C - 1;
     Board b(pr);
     Router rt(pr);
+    rt.setFreeHeuristic(opt.getI("route-h", 0) != 0);
     int r0 = 0, c0 = 0;
     long long cost = 0;
     Moves& out = res.moves;
