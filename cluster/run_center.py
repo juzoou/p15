@@ -24,7 +24,10 @@ SETTINGS_KW = dict(
     status_port=18080,                   # web monitor: http://<center>:8080/   (0 = off)
 
     # --- folders ---
-    task_dir=HERE / "tasks",            # input: the task .txt files
+    # task_dir=HERE / "tasks",            # input: the task .txt files
+    # task_dir = r"C:\Users\User\Desktop\Учеба\Лабы\OPT\p15\test_pool",
+    task_dir = input("You forgot to assign task foldeer, idiot: "),
+
     state_dir=HERE / "state",           # journal.jsonl, collected solutions, report.txt
 
     # --- solve stage ---
@@ -44,13 +47,17 @@ SETTINGS_KW = dict(
     keepalive_s=5,
     node_lost_after_s=20,               # silence -> ALERT
     node_requeue_after_s=60,            # silence -> its unfinished solves go back to the queue
-    wait_for_all_nodes=True,            # do not start before every node is connected
+    wait_for_all_nodes=False,            # do not start before every node is connected
 )
 FRESH = False                           # True: archive the old journal and start a new event
-LINGER = False                          # True: keep the monitor up after the pipeline is done
+LINGER = True                          # True: keep the monitor up after the pipeline is done
 BUILD_AUTHORS = ""                      # the center runs no solver; e.g. "tjasb" to build here as well
 CONFIRM_BUILD = True                    # ask "build now? [y/N]" first (only when BUILD_AUTHORS needs building)
 LOCK_FILE = HERE / ".build.lock.json"
+
+if SETTINGS_KW["task_dir"] == "":
+    print("Bruh")
+    exit(1)
 # ======================================================================
 
 from clusterlib.build import ensure_built  # noqa: E402  (importing clusterlib also puts quick_start on sys.path)
