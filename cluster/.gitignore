@@ -1,0 +1,6 @@
+selftest_run/
+state/
+node_work/
+.build.lock.json
+.build.lock.json.part
+__pycache__/
