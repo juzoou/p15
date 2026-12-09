@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import platform
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -50,7 +51,12 @@ def fingerprint(letter: str) -> str:
 def _usable(letter: str) -> bool:
     """The built result can be found (the binaries are really there)."""
     try:
-        return bool(locate(letter))
+        commands = locate(letter)
+        for c in commands:      # an absolute executable must really exist (locate() only builds paths)
+            exe = shlex.split(c.command, posix=os.name != "nt")[0].strip('"')
+            if os.path.isabs(exe) and not os.path.exists(exe):
+                return False
+        return bool(commands)
     except Exception:
         return False
 
