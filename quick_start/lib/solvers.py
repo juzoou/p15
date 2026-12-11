@@ -76,6 +76,17 @@ def _locate_sermer() -> list[Command]:
 _TRIBOUCHET_DEPTHS = (8, 10, 12)
 _TRIBOUCHET_TIMES = (30,)
 _TRIBOUCHET_BEAMS = (8, 10, 14)
+_TRIBOUCHET_PARAMS = [
+    (12, 550, 7),
+    (11, 550, 14),
+    (12, 550, 5),
+    (11, 550, 10),
+    (11, 550, 11),
+    (11, 550, 7),  # Tie-break winner (6.10s vs 9.16s)
+    (10, 550, 13),
+    (11, 550, 13),
+    (11, 550, 9),
+]
 
 
 def _build_tribouchet() -> bool:
@@ -90,9 +101,10 @@ def _locate_tribouchet() -> list[Command]:
             f"tribouchet_d{d}_t{t}_b{b}",
             solver, "--depth", d, "--time", t, "--beam", b,
         )
-        for d in _TRIBOUCHET_DEPTHS
-        for t in _TRIBOUCHET_TIMES
-        for b in _TRIBOUCHET_BEAMS
+        # for d in _TRIBOUCHET_DEPTHS
+        # for t in _TRIBOUCHET_TIMES
+        # for b in _TRIBOUCHET_BEAMS
+        for d, t, b in _TRIBOUCHET_PARAMS
     ]
 
 

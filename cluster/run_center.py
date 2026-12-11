@@ -33,7 +33,13 @@ SETTINGS_KW = dict(
     # --- solve stage ---
     # Glob patterns on solver labels, most important first. Every task gets the solvers of the
     # first pattern before any task gets the second pattern's; unmatched solvers go last.
-    solver_priority=["tribouchet_d12*", "juzoou*", "sermer_*", "tribouchet_*", "alexb_*"],
+    solver_priority = [
+        "alexb_*",
+        "tribouchet_d12*",
+        "tribouchet_*",
+        "juzoou*",
+        "sermer_*",
+    ],
     solve_timeout_s=600,                # per command
     solve_phase_max_s=None,             # optional cap on the whole solve stage
 
